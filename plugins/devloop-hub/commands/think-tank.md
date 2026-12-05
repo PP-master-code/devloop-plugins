@@ -26,12 +26,18 @@ the score and keeps my rating.
    Subagents only read; they change no files.
 4. `think_tank_save(session, notes={role: note})` after round 1. Run round 2 when `round2_due` or depth `voll`, by
    continuing the same subagent(s), and save `notes={role: {"r2": note}}`.
+   Experts on demand: when a role names a `Fachfrage` or the statements contradict each other on facts in a field no
+   role covers (vehicles, law, medicine, a genre ...), and the answer may change the verdict, bring in an expert:
+   `think_tank_expert(session, key, name, field, question, reason, requested_by?)` (at most `think_tank`'s
+   `experts`, default 2). gebuendelt: the same subagent writes it (continue it); getrennt: a new subagent, only after
+   asking me. Save its note under `experte/<key>`; it takes part in round 2 if that runs.
 5. Write the conclusion as moderator with the hub's `score`, every point numbered and tagged with its role keys in
-   parentheses, e.g. `14. ... (techniker, spieldesigner)`, disputes and next steps too. Show it to me.
+   parentheses, e.g. `14. ... (techniker, spieldesigner)`, disputes and next steps too; name experts with field
+   and reason in the footer. Show it to me.
    `think_tank_save(session, result, statements, mode)`; check `points` in the answer (the roles per point, kept
    even with share rating) and add missing ones with `points={"6": ["skeptiker"]}`.
-6. Ask me one question: which points helped, and a rating 1-5. Save `rating`, `feedback` and `role_feedback` derived
-   from the points I named.
+6. Do not ask me for a rating or the best role. Only if I offer a rating or name helpful points, save `rating`,
+   `feedback` and `role_feedback`; never invent one.
 7. Later, when I adopt, adapt or reject a point, and when an adopted point worked or failed:
    `think_tank_followup(session, point, status, note?, link?)`, and mark the origin in commits, status and issues as
    `Think Tank #<session>/<point> (<role>)`. `think_tank_review(session=N)` lists the points still open.
