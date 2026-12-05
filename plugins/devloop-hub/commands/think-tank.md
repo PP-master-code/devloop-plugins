@@ -1,10 +1,14 @@
 ---
 description: Have an idea criticised by several opposing AI roles (think tank on the dev_loop hub)
-argument-hint: "[panel: standard|spiel|technik|geschaeft | personas:<set> | neue personas] [voll] [getrennt] <idea>"
+argument-hint: "[hilfe] | [panel: standard|spiel|technik|geschaeft | personas:<set> | neue personas] [voll] [getrennt] <idea>"
 ---
 Run a think tank on this idea: "$ARGUMENTS". Use the dev_loop hub's MCP tools (server `devloop`; if you have the hub
 connected under another name, use that). The roles run on my own account; the hub only hands out the roles, computes
 the score and keeps my rating.
+
+If I wrote only `hilfe` (or `help`, or asked what the think tank can do): call `guide(topic="think tank")` and show
+me the list of functions from it (panels, depth, mode, weighted score, experts on demand, personas, follow-ups,
+review, privacy) in my language, short, with the tool for each; start no session.
 
 0. Personas instead of panel roles when I ask how something lands with certain people (players, readers, buyers)
    or wrote `personas:<set>`: `think_tank_personas(action=list)` shows the sets. For `neue personas` (or no fitting
