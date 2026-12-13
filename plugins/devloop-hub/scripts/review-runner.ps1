@@ -13,6 +13,9 @@ param(
     [int]$WaitMinutes = 15,
     [int]$MaxReviews = 20,
     [string]$Model = "",
+    # Headless runs cannot answer permission prompts: allow the hub's tools and read-only tools only.
+    [string]$AllowedTools = "mcp__devloop__*,mcp__plugin_devloop-hub_devloop__*,Agent,Task,Read,Grep,Glob",
+    [string]$Log = "",
     [switch]$Once
 )
 $ErrorActionPreference = "Stop"
@@ -20,9 +23,12 @@ $done = 0
 while ($true) {
     $cliArgs = @("-p", "/devloop-hub:hub-review $Project", "--output-format", "text")
     if ($Model) { $cliArgs += @("--model", $Model) }
+    if ($AllowedTools) { $cliArgs += @("--allowedTools", $AllowedTools) }
     $out = & claude @args 2>&1 | Out-String
     $stamp = Get-Date -Format "yyyy-MM-dd HH:mm"
-    Write-Host "[$stamp] $($out.Trim())"
+    $line = "[$stamp] $($out.Trim())"
+    Write-Host $line
+    if ($Log) { Add-Content -Path $Log -Value $line }
     $none = $out -match "(?i)no (review )?job|kein(en)? (Review-)?Auftrag"
     if (-not $none) { $done += 1 }
     if ($Once -or $done -ge $MaxReviews) { break }
