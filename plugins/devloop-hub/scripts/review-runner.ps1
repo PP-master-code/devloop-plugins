@@ -3,35 +3,57 @@
   Takes agent review jobs of the dev_loop hub one after another with Claude Code headless (merge mode "agent").
 .DESCRIPTION
   Runs `claude -p "/devloop-hub:hub-review <project>"` until the hub has no job left, then waits and asks again.
-  Needs Claude Code with the devloop-hub plugin installed and the hub signed in once interactively. Every review
-  runs on the account Claude Code is signed in with. Stop with Ctrl+C or -Once.
+  Needs Claude Code signed in and the hub connected once interactively (plugin server or claude.ai connector).
+  Every review runs on the account Claude Code is signed in with. Stop with Ctrl+C or -Once.
+  A failed run (non-zero exit, CLI error) is no review: the runner waits and tries again, and stops after
+  -MaxFailures failures in a row. -MaxReviews 0 (default) means no limit.
 .EXAMPLE
-  pwsh -File review-runner.ps1 -Project lastcharter -WaitMinutes 15
+  pwsh -File review-runner.ps1 -Project lastcharter -WaitMinutes 15 -Log C:\ProgramData\devloop-runner\reviewer.log
 #>
 param(
     [string]$Project = "",
     [int]$WaitMinutes = 15,
-    [int]$MaxReviews = 20,
+    [int]$MaxReviews = 0,
+    [int]$MaxFailures = 5,
     [string]$Model = "",
-    # Headless runs cannot answer permission prompts: allow the hub's tools and read-only tools only.
-    [string]$AllowedTools = "mcp__devloop__*,mcp__plugin_devloop-hub_devloop__*,Agent,Task,Read,Grep,Glob",
+    # Headless runs cannot answer permission prompts: allow the hub's tools (plugin server, a manually added
+    # "devloop" server or the claude.ai connector) and read-only tools only.
+    [string]$AllowedTools = "mcp__devloop__*,mcp__plugin_devloop-hub_devloop__*,mcp__claude_ai_P2_Dev_Loop_MCP_Hub__*,Agent,Task,Read,Grep,Glob",
     [string]$Log = "",
     [switch]$Once
 )
 $ErrorActionPreference = "Stop"
+
+function Write-RunnerLog([string]$text) {
+    $line = "[$(Get-Date -Format 'yyyy-MM-dd HH:mm')] $text"
+    Write-Host $line
+    if ($Log) { Add-Content -Path $Log -Value $line }
+}
+
 $done = 0
+$failures = 0
 while ($true) {
     $cliArgs = @("-p", "/devloop-hub:hub-review $Project", "--output-format", "text")
     if ($Model) { $cliArgs += @("--model", $Model) }
     if ($AllowedTools) { $cliArgs += @("--allowedTools", $AllowedTools) }
-    $out = & claude @args 2>&1 | Out-String
-    $stamp = Get-Date -Format "yyyy-MM-dd HH:mm"
-    $line = "[$stamp] $($out.Trim())"
-    Write-Host $line
-    if ($Log) { Add-Content -Path $Log -Value $line }
-    $none = $out -match "(?i)no (review )?job|kein(en)? (Review-)?Auftrag"
-    if (-not $none) { $done += 1 }
-    if ($Once -or $done -ge $MaxReviews) { break }
-    if ($none) { Start-Sleep -Seconds ($WaitMinutes * 60) }
+    $ErrorActionPreference = "Continue"  # claude writes progress to stderr; judge by exit code and output
+    $out = & claude @cliArgs 2>&1 | Out-String
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = "Stop"
+    $text = $out.Trim()
+    $none = $text -match "NO_REVIEW_JOB|(?i)no (review )?job|kein(en)? (Review-)?Auftrag"
+    $failed = $code -ne 0 -or $text -eq "" -or $text -match "^(?i)error:"
+    if ($failed) {
+        $failures += 1
+        Write-RunnerLog "FAILED (exit $code, $failures in a row): $text"
+        if ($failures -ge $MaxFailures) { Write-RunnerLog "stopping after $failures failures in a row"; exit 1 }
+    } else {
+        $failures = 0
+        Write-RunnerLog $text
+        if (-not $none) { $done += 1 }
+    }
+    if ($Once -or ($MaxReviews -gt 0 -and $done -ge $MaxReviews)) { break }
+    if ($none -or $failed) { Start-Sleep -Seconds ($WaitMinutes * 60) }
 }
-Write-Host "Reviews done: $done"
+Write-RunnerLog "reviews done: $done"
+if ($failed) { exit 1 }
