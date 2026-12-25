@@ -141,6 +141,118 @@ class PreBash(GuardCase):
             with self.subTest(cmd=cmd):
                 self.assertBlocked(self.bash(cmd))
 
+    def test_more_ways_to_write_or_remove_frozen_files_blocked(self):
+        for cmd in (
+            "echo x >| run-loop.ps1", "echo x &> run-loop.ps1", "echo x 2> STOP", "cat <<EOF > STOP\nhi\nEOF",
+            "sudo rm run-loop.ps1", "FOO=1 rm STOP", "if true; then rm STOP; fi", "(rm STOP)", "x=$(rm STOP)",
+            'echo "$(rm STOP)"', "bash -c 'rm STOP'", "bash <<'EOF'\nrm STOP\nEOF",
+            "echo it\\'s fine  # don't worry\nrm STOP",
+            "cd tests/acceptance && rm test_m1.py", "cd tests && echo x > acceptance/test_m1.py",
+            "(cd tests && ls) && rm STOP", "cd /tmp && rm " + (self.root / "STOP").as_posix(),
+            "rm -rf tests", "rm -rf tests/acceptance", "rm -rf .claude", "mv tests/acceptance /tmp/x",
+            "mv new/test_m1.py tests/acceptance/", "cp new.py tests/acceptance", "cp -t tests/acceptance new.py",
+            "cp /tmp/run-loop.ps1 .", "cp x STOP 2>/dev/null",
+            "git rm tests/acceptance/test_m1.py", "git mv tests/acceptance/test_m1.py tests/unit/", "git -C tests rm acceptance/test_m1.py",
+            "sed --in-place s/a/b/ run-loop.ps1", "sed -Ei s/a/b/ run-loop.ps1",
+            "perl -pi -e s/a/b/ tests/acceptance/test_m1.py", "perl -i.bak -pe s/a/b/ run-loop.ps1",
+            "find tests/acceptance -delete", "find tests -name '*.py' -delete", "find . -name 'test_m*' -exec rm {} +",
+            "git checkout HEAD~1 -- tests/acceptance/test_m1.py", "git checkout abc123 tests/acceptance",
+            "git restore --source=HEAD~2 tests/acceptance/test_m1.py", "git checkout other -- tests",
+        ):
+            with self.subTest(cmd=cmd):
+                self.assertBlocked(self.bash(cmd))
+
+    def test_legitimate_commands_allowed(self):
+        """A false alarm stops honest work; every line here is something a session really types."""
+        git(self.root, "checkout", "-qb", "phil/work/M1.2")
+        (self.root / "tools").mkdir()
+        (self.root / "tools" / "selfcheck.ps1").write_text("exit 0\n")
+        (self.root / "tests" / "acceptance" / "__pycache__").mkdir()
+        (self.root / "tests" / "acceptance" / "__pycache__" / "a.pyc").write_text("x")
+        # the loop keeps its bookkeeping uncommitted
+        (self.root / ".claude" / "milestones.json").write_text('{"milestones": [], "x": 1}')
+        other = Path(self._tmp.name) / "other"
+        other.mkdir()
+        git(other, "init", "-q", "-b", "main")
+        other = other.as_posix()
+        for cmd in (
+            'git commit -m "[M1.2] never git push origin main; git reset --hard"',
+            'git commit -m "do not touch STOP"',
+            "git commit -m \"$(cat <<'EOF'\n[M1.2] don't loop\n\ntouch STOP is \"gone\" (really)\nrm run-loop.ps1 no "
+            "longer needed\ngit push origin main\nEOF\n)\"",
+            "git commit -F - <<'EOF'\n[M1.2] x\n\nrm STOP\necho x > run-loop.ps1\nEOF",
+            "cat > notes.md <<EOF\nrm STOP\ngit reset --hard\nEOF\ngit add notes.md",
+            "cat <<-EOF > notes.md\n\trm STOP\n\tEOF\nls",
+            "python3 - <<'PY'\nprint(1 > 0)  # don't > STOP\nPY",
+            "python3 -c 'print(1 > 0)'", 'python3 -c "a = 1; print(a > 0)"',
+            'echo "rm run-loop.ps1"', "echo 'x > STOP'", "echo a \\> STOP",
+            "# don't rm STOP\nls", "ls  # then rm STOP",
+            'grep -n "a > run-loop.ps1" src.py', "grep STOP run-loop.ps1 2>/dev/null", "grep -rn 'rm STOP' . || true",
+            "cat run-loop.ps1 2>&1 | tee /tmp/x.log", "cat < run-loop.ps1", "wc -l < tests/acceptance/test_m1.py",
+            "diff <(git show HEAD:run-loop.ps1) run-loop.ps1", "sed -n 1,5p run-loop.ps1", "sed -i 's/STOP/GO/' src.py",
+            "awk '$1 > 3 {print}' src.py > out.txt", "perl -ne 'print if /x/' run-loop.ps1", "perl -pi -e s/a/b/ src.py",
+            "test -f STOP && echo stopped", "[ -f STOP ] || ls", "if [[ a > STOP ]]; then ls; fi", "echo $((3 > 2))",
+            "cp run-loop.ps1 check-runner.ps1 /tmp", "cp tests/acceptance/test_m1.py tests/unit/test_copy.py",
+            "cp helper.sh tools/", "mv helper.sh tools/", "mv /tmp/a src.py", "chmod +x tools/x.sh", "chmod -R u+w tools",
+            "cp new_test.py tests/unit/", "ln -s run-loop.ps1 /tmp/l", "rsync -a tests/acceptance/ /tmp/b",
+            "rm -rf build tests/unit/__pycache__", "rm -rf tests/acceptance/__pycache__", "rm -f tests/unit/test_x.py",
+            "find . -name __pycache__ -prune -exec rm -rf {} +", "find tests -name '*.pyc' -delete",
+            "find . -name '*.tmp' -delete", "find tests -type d -empty -delete", "find tests/acceptance -name '*.py'",
+            "git status --porcelain", "git diff > /tmp/x.diff", 'git log --grep "x > STOP"', "git add -A && git status",
+            "git show HEAD:.claude/milestones.json", "git diff main -- .claude/milestones.json tests/acceptance",
+            "git checkout -b foo", "git checkout -- src.py", "git checkout main -- src.py", "git restore src.py",
+            "git restore --staged .", "git restore --staged .claude/milestones.json", "git switch -c bar",
+            "git checkout -- tests/acceptance/test_m1.py", "git checkout HEAD -- tests/acceptance/test_m1.py",
+            "git checkout origin/main -- tests/acceptance", "git checkout HEAD~1 -- src.py", "git reset HEAD src.py",
+            "git stash list", "git stash pop", "git stash drop", "git stash push -- src.py", "git merge --abort",
+            "git push", "git push origin", "git push origin main-fix", "git push -u origin HEAD", "git fetch origin main",
+            "git push origin main:phil/work/M1.2", "git push -o ci.skip origin phil/work/M1.2", "git pull origin main",
+            f"cd {other} && git add -A && git reset --hard && git push origin main", f"git -C {other} checkout .",
+            f"cd {other} && touch STOP && rm -rf tests", 'cd "$(mktemp -d)" && touch STOP', "cd $TMP && rm -rf tests",
+            'gh pr create --title x --body "uses > STOP; rm run-loop.ps1"', "python -m pytest -q tests/acceptance 2>&1 | tail -5",
+            "GODOT_BIN=x pwsh -NoProfile -File tools/selfcheck.ps1 > /tmp/log 2>&1", "for f in tests/acceptance/*.py; do wc -l $f; done",
+            "case x in a) ls;; *) echo STOP;; esac", "ssh host <<EOF\nrm STOP\nEOF", "", "echo 'open quote",
+        ):
+            with self.subTest(cmd=cmd):
+                self.assertAllowed(self.bash(cmd))
+
+    def test_bookkeeping_discards_blocked(self):
+        (self.root / ".claude" / "milestones.json").write_text('{"milestones": [], "x": 1}')
+        for cmd in ("git -C . reset --hard", "cd tests && git reset --hard", "(git reset --hard)", "FOO=1 git reset --hard",
+                    "git checkout -- .", "git checkout HEAD -- .claude/", "git restore .claude", "git checkout -f main",
+                    "git switch --discard-changes main", "git stash -k", "git stash -a", "git stash -- .claude",
+                    "git stash\n", "cd .claude && git checkout milestones.json", "cd $X && git restore .claude/milestones.json",
+                    "git restore --staged --worktree ."):
+            with self.subTest(cmd=cmd):
+                self.assertBlocked(self.bash(cmd))
+
+    def test_pushes_to_main_in_other_words_blocked(self):
+        git(self.root, "checkout", "-qb", "phil/work/M1.2")
+        for cmd in ("git -c a=b push origin main", "git push --force origin main", "git push origin refs/heads/main",
+                    "git push -o ci.skip origin main", "git push --all", "git push --mirror", "cd $X && git push origin main",
+                    "git push origin HEAD:refs/heads/master", "git push origin :main"):
+            with self.subTest(cmd=cmd):
+                self.assertBlocked(self.bash(cmd))
+
+    def test_strange_input_never_breaks_the_guard(self):
+        for cmd in ("$(", "((", "<<", "<<EOF", "a <<EOF\n", '"$(', "\\", ")", "))", "find", "cp -t", "git", "git -C", "bash -c",
+                    "git restore -s", "cd", "> ", "a=(x y)"):
+            with self.subTest(cmd=cmd):
+                res = self.bash(cmd)
+                self.assertAllowed(res)
+                self.assertEqual(res.stderr, "")
+
+    def test_git_bash_drive_paths(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("guard", GUARD)
+        guard = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(guard)
+        self.assertEqual(guard.native("/c/Users/x/proj", windows=True), "c:/Users/x/proj")
+        self.assertEqual(guard.native("/d", windows=True), "d:/")
+        for same in ("/tmp/x", "src/a.py", "C:/x"):
+            self.assertEqual(guard.native(same, windows=True), same)
+        self.assertEqual(guard.native("/c/x", windows=False), "/c/x")
+
     def test_copy_from_protected_allowed(self):
         self.assertAllowed(self.bash("cp run-loop.ps1 /tmp/backup.ps1"))
 
@@ -231,6 +343,39 @@ class Stop(GuardCase):
 
     def test_no_changes_no_block(self):
         git(self.root, "checkout", "-qb", "alex/work/M1.2")
+        self.assertIsNone(self.stop())
+
+    def commit_with_handoff(self):
+        git(self.root, "checkout", "-qb", "alex/work/M1.2")
+        (self.root / "src.py").write_text("x = 3\n")
+        (self.root / "handoff").mkdir()
+        (self.root / "handoff" / "m1_2.md").write_text("done\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "[M1.2] step")
+
+    def test_fresh_clone_without_changes_asks_for_nothing(self):
+        self.commit_with_handoff()
+        git(self.root, "checkout", "-q", "main")  # origin/HEAD is main, as on GitHub
+        clone = Path(self._tmp.name) / "clone"
+        git(self.root, "clone", "-q", "-b", "alex/work/M1.2", str(self.root), str(clone))
+        old = time.time() - 600  # the order a checkout writes files in is arbitrary
+        os.utime(clone / "handoff" / "m1_2.md", (old, old))
+        self.assertIsNone(self.stop(cwd=str(clone)))
+        (clone / "src.py").write_text("x = 4\n")
+        self.assertIn("Update handoff/M1.2.md", self.stop(cwd=str(clone))["reason"])
+
+    def test_file_in_a_new_folder_counts(self):
+        self.commit_with_handoff()
+        old = time.time() - 600
+        os.utime(self.root / "handoff" / "m1_2.md", (old, old))
+        os.utime(self.root / "src.py", (old - 60, old - 60))
+        (self.root / "new dir").mkdir()
+        (self.root / "new dir" / "größe.py").write_text("x\n", encoding="utf-8")
+        self.assertEqual(self.stop()["decision"], "block")
+
+    def test_bookkeeping_of_the_loop_is_no_work(self):
+        git(self.root, "checkout", "-qb", "alex/work/M1.2")
+        (self.root / ".claude" / "milestones.json").write_text('{"milestones": [], "x": 1}')
         self.assertIsNone(self.stop())
 
     def test_second_stop_passes(self):
