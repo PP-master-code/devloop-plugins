@@ -15,4 +15,4 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install "gdtoolkit==4.*"
-      - run: python -m unittest -v tests.test_guard tests.test_gdlint
+      - run: python -m unittest -v tests.test_guard tests.test_review_runner tests.test_gdlint

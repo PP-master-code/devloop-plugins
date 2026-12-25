@@ -20,4 +20,5 @@ connected under another name, use that). You are the reviewer, not the author: n
    issue). `tokens` = what this review cost, if you can see it.
 5. `role_feedback(role=<the job's role>, rule=<id>, signal=...)` once per rule you used (`reviewer`, security job:
    `security-reviewer`): `helped` for a verified finding, `harmed` for one you had to drop; at most 3 `propose` notes for the rule book.
-6. Tell me in two lines: project, milestone, verdict, findings by severity.
+6. Only after `review_result` was accepted: first line exactly `REVIEW_DONE` (`review-runner.ps1` counts only that as a
+   review). If something kept you from finishing, leave the marker out and say what. Then tell me in two lines: project, milestone, verdict, findings by severity.

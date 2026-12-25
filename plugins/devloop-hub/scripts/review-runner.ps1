@@ -5,8 +5,10 @@
   Runs `claude -p "/devloop-hub:hub-review <project>"` until the hub has no job left, then waits and asks again.
   Needs Claude Code signed in and the hub connected once interactively (plugin server or claude.ai connector).
   Every review runs on the account Claude Code is signed in with. Stop with Ctrl+C or -Once.
-  A failed run (non-zero exit, CLI error) is no review: the runner waits and tries again, and stops after
-  -MaxFailures failures in a row. -MaxReviews 0 (default) means no limit.
+  Only an answer with the line REVIEW_DONE counts as a review; then the runner asks for the next job at once. After
+  every other answer it waits -WaitMinutes first. A failed run (non-zero exit, CLI error) is no review: the runner
+  stops after -MaxFailures failures in a row. A usage limit is no failure: it waits until the limit is over.
+  -MaxReviews 0 (default) means no limit.
 .EXAMPLE
   pwsh -File review-runner.ps1 -Project lastcharter -WaitMinutes 15 -Log C:\ProgramData\devloop-runner\reviewer.log
 #>
@@ -41,19 +43,28 @@ while ($true) {
     $code = $LASTEXITCODE
     $ErrorActionPreference = "Stop"
     $text = $out.Trim()
-    $none = $text -match "NO_REVIEW_JOB|(?i)no (review )?job|kein(en)? (Review-)?Auftrag"
-    $failed = $code -ne 0 -or $text -eq "" -or $text -match "^(?i)error:"
+    # The marker of /hub-review on a line of its own. Everything else (hub tools missing, a question back, a command
+    # older than the marker) is logged and followed by a pause, so nothing can call Claude in a tight loop.
+    $reviewed = $code -eq 0 -and $text -match '(?m)^[\s*`]*REVIEW_DONE[\s*`.]*$'
+    $none = -not $reviewed -and $code -eq 0 -and $text -match "NO_REVIEW_JOB|(?i)no (review )?job|kein(en)? (Review-)?Auftrag"
+    $limited = -not $reviewed -and -not $none -and
+        $text -match '(?i)\b(usage|session|weekly|5-hour|opus|sonnet|fable) limit|hit your .{0,20}limit|limit reached'
+    $failed = -not $limited -and ($code -ne 0 -or $text -eq "" -or $text -match "^(?i)error:")
     if ($failed) {
         $failures += 1
         Write-RunnerLog "FAILED (exit $code, $failures in a row): $text"
         if ($failures -ge $MaxFailures) { Write-RunnerLog "stopping after $failures failures in a row"; exit 1 }
-    } else {
+    } elseif ($limited) {
+        Write-RunnerLog "usage limit, waiting: $text"
+    } elseif ($reviewed -or $none) {
         $failures = 0
         Write-RunnerLog $text
-        if (-not $none) { $done += 1 }
+        if ($reviewed) { $done += 1 }
+    } else {
+        Write-RunnerLog "NOT CONFIRMED (no line REVIEW_DONE), not counted as a review: $text"
     }
     if ($Once -or ($MaxReviews -gt 0 -and $done -ge $MaxReviews)) { break }
-    if ($none -or $failed) { Start-Sleep -Seconds ($WaitMinutes * 60) }
+    if (-not $reviewed) { Start-Sleep -Seconds ($WaitMinutes * 60) }
 }
 Write-RunnerLog "reviews done: $done"
-if ($failed) { exit 1 }
+if (-not $reviewed -and -not $none) { exit 1 }
